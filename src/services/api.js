@@ -1,4 +1,6 @@
-export const API_URL = import.meta.env.VITE_API_URL
+export const API_URL =
+  import.meta.env.VITE_API_URL ||
+  'https://backend-react-fcsl.onrender.com/api-backend'
 
 // fetch centralizado de la API. pensado para el cold start del servidor
 // en Render (plan free): duerme tras ~15 min y el despertar tarda hasta

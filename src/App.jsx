@@ -6,6 +6,12 @@ import MisCompaneros from './pages/MisCompaneros'
 import Mural from './pages/Mural'
 import Publicaciones from './pages/Publicaciones'
 import { conectarStream, desconectarStream } from './services/stream'
+import {
+  obtenerConteoNoLeidas,
+  obtenerNotificaciones,
+  marcarNotificacionLeida,
+  marcarTodasLeidas,
+} from './services/notificaciones'
 
 const logoCft = `${import.meta.env.BASE_URL}logo_cft.svg`
 
@@ -27,6 +33,9 @@ function usuarioGuardado() {
 
 function App() {
   const [usuario, setUsuario] = useState(usuarioGuardado)
+  const [notificaciones, setNotificaciones] = useState([])
+  const [noLeidas, setNoLeidas] = useState(0)
+  const [notificacionesAbiertas, setNotificacionesAbiertas] = useState(false)
 
   // el canal de tiempo real vive mientras haya sesión: se abre al entrar
   // (o al recargar con sesión guardada) y se cierra al salir
@@ -35,6 +44,62 @@ function App() {
     conectarStream()
     return () => desconectarStream()
   }, [usuario])
+
+  useEffect(() => {
+    if (!usuario) return
+    Promise.all([obtenerNotificaciones(), obtenerConteoNoLeidas()])
+      .then(([items, count]) => {
+        setNotificaciones(Array.isArray(items) ? items : [])
+        setNoLeidas(Number(count) || 0)
+      })
+      .catch(() => {})
+  }, [usuario])
+
+  async function abrirNotificaciones() {
+    setNotificacionesAbiertas((abierto) => !abierto)
+    if (!notificacionesAbiertas) {
+      try {
+        const [items, count] = await Promise.all([
+          obtenerNotificaciones(),
+          obtenerConteoNoLeidas(),
+        ])
+        setNotificaciones(Array.isArray(items) ? items : [])
+        setNoLeidas(Number(count) || 0)
+      } catch {
+        // El menú conserva su estado vacío si el servidor no responde.
+      }
+    }
+  }
+
+  async function marcarLeida(notificacion) {
+    const id = notificacion.id ?? notificacion._id
+    if (!id) return
+    try {
+      await marcarNotificacionLeida(id)
+      setNotificaciones((items) =>
+        items.map((item) =>
+          (item.id ?? item._id) === id ? { ...item, read: true, isRead: true } : item,
+        ),
+      )
+      if (!(notificacion.read || notificacion.isRead)) {
+        setNoLeidas((count) => Math.max(0, count - 1))
+      }
+    } catch {
+      // El control deja el estado visual sin cambios ante un error.
+    }
+  }
+
+  async function marcarTodas() {
+    try {
+      await marcarTodasLeidas()
+      setNotificaciones((items) =>
+        items.map((item) => ({ ...item, read: true, isRead: true })),
+      )
+      setNoLeidas(0)
+    } catch {
+      // El contador se mantiene hasta que el servidor confirme la acción.
+    }
+  }
 
   function entrar(datos) {
     localStorage.setItem('token', datos.token)
@@ -100,7 +165,7 @@ function App() {
                 </svg>
                 Mi mural
               </NavLink>
-              <NavLink to="/mis-companeros" className={linkNav}>
+              <NavLink to="/perfil" className={linkNav}>
                 <svg
                   className="h-4 w-4"
                   fill="none"
@@ -115,19 +180,73 @@ function App() {
                     d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z"
                   />
                 </svg>
-                Mis compañeros
+                Mi perfil
               </NavLink>
             </div>
 
             <div className="order-2 ml-auto flex shrink-0 items-center gap-2 sm:order-3 sm:ml-0 sm:gap-3">
-              <span className="flex items-center gap-2">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={abrirNotificaciones}
+                  aria-label={`Notificaciones, ${noLeidas} no leídas`}
+                  className="relative flex h-9 w-9 items-center justify-center rounded-full text-neutral-600 transition-colors hover:bg-neutral-100"
+                >
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth="1.8" stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.311 6.022c1.733.64 3.56 1.085 5.455 1.31m5.713 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
+                  </svg>
+                  {noLeidas > 0 && (
+                    <span className="absolute -top-1 -right-1 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white ring-2 ring-white">
+                      {noLeidas > 99 ? '99+' : noLeidas}
+                    </span>
+                  )}
+                </button>
+                {notificacionesAbiertas && (
+                  <div className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
+                    <div className="flex items-center justify-between border-b border-neutral-100 px-4 py-3">
+                      <h2 className="font-bold text-cft-carbon">Notificaciones</h2>
+                      {noLeidas > 0 && (
+                        <button type="button" onClick={marcarTodas} className="text-xs font-semibold text-cft-naranja hover:text-cft-coral">
+                          Marcar todas
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-80 overflow-y-auto">
+                      {notificaciones.length === 0 ? (
+                        <p className="px-4 py-8 text-center text-sm text-neutral-500">No tienes notificaciones</p>
+                      ) : (
+                        notificaciones.map((item) => {
+                          const id = item.id ?? item._id
+                          const leida = item.read || item.isRead
+                          return (
+                            <button
+                              type="button"
+                              key={id}
+                              onClick={() => marcarLeida(item)}
+                              className={`block w-full border-b border-neutral-100 px-4 py-3 text-left text-sm transition-colors last:border-0 ${leida ? 'text-neutral-500 hover:bg-neutral-50' : 'bg-cft-durazno/15 font-medium text-cft-carbon hover:bg-cft-durazno/25'}`}
+                            >
+                              {item.message ?? item.title ?? item.text ?? 'Nueva notificación'}
+                              {item.createdAt && (
+                                <span className="mt-1 block text-xs font-normal text-neutral-400">
+                                  {new Date(item.createdAt).toLocaleString()}
+                                </span>
+                              )}
+                            </button>
+                          )
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <NavLink to="/perfil" className="flex items-center gap-2 rounded-full pr-1 hover:opacity-80">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-cft-naranja to-cft-coral text-xs font-bold text-white">
                   {usuario.name?.[0]?.toUpperCase() || 'U'}
                 </span>
                 <span className="hidden max-w-32 truncate text-sm font-medium text-cft-carbon sm:inline">
                   {usuario.name} {usuario.lastName}
                 </span>
-              </span>
+              </NavLink>
               <button
                 type="button"
                 onClick={salir}
@@ -175,8 +294,12 @@ function App() {
               }
             />
             <Route
-              path="/mis-companeros"
+              path="/perfil"
               element={<MisCompaneros alExpirarSesion={salir} />}
+            />
+            <Route
+              path="/mis-companeros"
+              element={<Navigate to="/perfil" replace />}
             />
             <Route
               path="/publicaciones"

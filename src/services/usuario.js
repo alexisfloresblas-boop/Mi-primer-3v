@@ -29,6 +29,46 @@ export async function obtenerAmigos() {
   return datos.following
 }
 
+// Perfil propio y relaciones de seguimiento
+export async function obtenerPerfil() {
+  const datos = await apiFetch('/auth/me', {}, 'No se pudo obtener tu perfil')
+  return datos.user ?? datos
+}
+
+export async function actualizarPerfil({ name, lastName, rut }) {
+  const datos = await apiFetch(
+    '/auth/me',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, lastName, rut }),
+    },
+    'No se pudo actualizar tu perfil',
+  )
+  return datos.user ?? datos
+}
+
+export async function cambiarPassword({ currentPassword, newPassword }) {
+  return apiFetch(
+    '/auth/me/password',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    },
+    'No se pudo cambiar la contraseña',
+  )
+}
+
+export async function obtenerSeguidores() {
+  const datos = await apiFetch(
+    '/users/me/followers',
+    {},
+    'No se pudieron obtener tus seguidores',
+  )
+  return datos.followers ?? datos.users ?? []
+}
+
 // POST /users/:id/follow → { following: true, followersCount }
 // 409 = ya lo sigo (el estado queda correcto igual)
 export async function seguirUsuario(usuarioId) {
